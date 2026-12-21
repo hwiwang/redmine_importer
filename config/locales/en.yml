@@ -52,3 +52,13 @@ en:
   label_import_progress_counters: "Succeeded: %{success} | Failed: %{failed} | Skipped: %{skipped}"
   label_import_batch_error: "Batch import interrupted:"
 
+  label_import_mode: "Import mode:"
+  label_import_mode_create: "Create new issues"
+  label_import_mode_update: "Update existing issues"
+  label_importer_use_issue_id: "Create issues using provided issue IDs"
+  label_import_mode_create_hint: "Create mode: each row creates a new issue. A unique field is only required when importing parent issues or issue relations."
+  label_import_mode_update_hint: "Update mode: map '#' (or your unique column) above and select it as the unique field below. Note: mapped empty cells will clear existing values; set unchanged columns to 'Ignore' ('Files' appends attachments without removing existing ones)."
+  label_unique_field_short: "Unique field:"
+  label_unique_field_create_note: "(Optional, required for parent issues or relations)"
+  label_unique_field_update_note: "(Required, must match a mapped ID or unique column above)"
+

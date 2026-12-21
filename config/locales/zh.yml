@@ -52,3 +52,13 @@ zh:
   label_import_progress_status: "已处理 %{processed} / %{total} 条"
   label_import_progress_counters: "成功: %{success} ｜ 失败: %{failed} ｜ 跳过: %{skipped}"
   label_import_batch_error: "分批导入中断："
+
+  label_import_mode: "导入模式:"
+  label_import_mode_create: "新增问题"
+  label_import_mode_update: "更新已存在的问题"
+  label_importer_use_issue_id: "按表格中的问题 ID 新建"
+  label_import_mode_create_hint: "新增模式：表格中的每一行都将创建一条新问题。仅当导入“父任务”或“关联问题”时，才需要指定唯一字段。"
+  label_import_mode_update_hint: "更新模式：请先在上方将“#”（或唯一标识列）映射到对应字段（如 ID），并在下方选择该列作为唯一字段。注意：已映射的空单元格会清空原问题对应字段，无需修改的列请设为“忽略”（“文件”列为追加模式，空值不删除原附件）。"
+  label_unique_field_short: "唯一标识字段:"
+  label_unique_field_create_note: "（可选，导入父任务或关联问题时需指定）"
+  label_unique_field_update_note: "（必填，需与上方已映射的 #/ID 或唯一自定义字段一致）"

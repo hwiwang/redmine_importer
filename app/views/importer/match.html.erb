@@ -2,18 +2,6 @@
   <%= stylesheet_link_tag 'importer', :plugin => 'redmine_importer' %>
 <% end %>
 
-<% content_for :update_issue_javascript do %>
-  <script type='text/javascript'>
-    $(function() {
-      $('#update_issue').change(function() {
-        $('#journal_field').prop('disabled', !this.checked);
-        $('#update_other_project').prop('disabled', !this.checked);
-        $('#ignore_non_exist').prop('disabled', !this.checked);
-      }).change();
-    })
-  </script>
-<% end %>
-
 <h2><%= l(:label_match_columns) %></h2>
 
 <% if @media_count.to_i > 0 %>
@@ -26,91 +14,108 @@
 
   <fieldset class="box">
     <legend><%= l(:label_match_select) %></legend>
-    <% @headers.each do |column| %>
-      <% col = force_utf8(column) %>
-      <label class="tabular">
-        <%= col %>:
-        <%= select_tag "fields_map[#{col}]",
-          raw("<option value=\"\">#{l(:option_ignore)}</option>") +
-            options_for_select( @attrs, matched_attrs(column) ) %>
-      </label>
-    <% end %>
+    <div class="importer-fields-grid">
+      <% @headers.each_with_index do |column, idx| %>
+        <% col = force_utf8(column) %>
+        <% select_id = "fields_map_#{idx}" %>
+        <div class="importer-field-item">
+          <label for="<%= select_id %>" title="<%= col %>"><%= col %>:</label>
+          <%= select_tag "fields_map[#{col}]",
+            raw("<option value=\"\">#{l(:option_ignore)}</option>") +
+              options_for_select(@attrs, matched_attrs(column)),
+            id: select_id %>
+        </div>
+      <% end %>
+    </div>
   </fieldset>
 
   <fieldset class="box">
     <legend><%= l(:label_import_rule) %></legend>
-    <label>
-      <%= l(:label_default_tracker) %>
-      <%= select_tag "default_tracker",
-        options_from_collection_for_select(@project.trackers, 'id', 'name') %>
-    </label>
-    <br/>
-    <label>
-      <%= l(:label_unique_field) %>
+
+    <div class="importer-mode-bar">
+      <span class="importer-mode-label"><%= l(:label_import_mode) %></span>
+      <label class="importer-mode-option is-active" id="mode_label_create">
+        <%= radio_button_tag 'import_mode', 'create', true, id: 'import_mode_create' %>
+        <%= l(:label_import_mode_create) %>
+      </label>
+      <label class="importer-mode-option" id="mode_label_update">
+        <%= radio_button_tag 'import_mode', 'update', false, id: 'import_mode_update' %>
+        <%= l(:label_import_mode_update) %>
+      </label>
+      <%= hidden_field_tag 'update_issue', 'true', id: 'update_issue', disabled: true %>
+    </div>
+
+    <div id="importer-mode-hint-create" class="importer-mode-hint">
+      <%= l(:label_import_mode_create_hint) %>
+    </div>
+    <div id="importer-mode-hint-update" class="importer-mode-hint is-update" style="display: none;">
+      <%= l(:label_import_mode_update_hint) %>
+    </div>
+
+    <div class="importer-rule-row">
+      <label for="unique_field">
+        <%= l(:label_unique_field_short) %><span id="unique-field-required" class="importer-required" style="display: none;">*</span>
+      </label>
       <%= select_tag "unique_field",
         raw("<option value=\"\">#{l(:option_ignore)}</option>") +
-        options_for_select(@headers.map{|header| force_utf8(header)}) %>
-    </label>
-    <br/>
-    <label>
-      <%= check_box_tag "send_emails", true, false %>
-      <%= l(:label_importer_send_emails) %>
-    </label>
-    <br/>
-    <label>
-      <%= check_box_tag "add_categories", true, true %>
-      <%= l(:label_importer_add_categories) %>
-    </label>
-    <br/>
-    <label>
-      <%= check_box_tag "add_versions", true, true %>
-      <%= l(:label_importer_add_versions) %>
-    </label>
-    <br/>
-    <label>
-      <%= check_box_tag "use_anonymous", true, true %>
-      <%= l(:label_importer_use_anonymous) %>
-    </label>
-    <br/>
-    <label>
-      <%= check_box_tag "use_issue_id", true, false %>
-      Import using issue ids
-    </label>
-    <br/>
-    <label>
-      <%= check_box_tag "update_issue", true, false %>
-      <%= l(:label_update_issue) %>
-    </label>
-    <br/>
+        options_for_select(@headers.map { |header| force_utf8(header) }),
+        id: 'unique_field' %>
+      <span id="unique-field-note-create" class="importer-inline-note"><%= l(:label_unique_field_create_note) %></span>
+      <span id="unique-field-note-update" class="importer-inline-note" style="display: none;"><%= l(:label_unique_field_update_note) %></span>
+    </div>
 
-    <%= yield :update_issue_javascript %>
+    <div class="importer-rule-row" id="default-tracker-row">
+      <label for="default_tracker"><%= l(:label_default_tracker) %></label>
+      <%= select_tag "default_tracker",
+        options_from_collection_for_select(@project.trackers, 'id', 'name'),
+        id: 'default_tracker' %>
+    </div>
 
-    &nbsp;&nbsp;&nbsp;&nbsp;
-    <label>
-      <%= l(:label_journal_field) %>
-      <%= select_tag "journal_field",
-        raw("<option value=\"\">#{l(:option_ignore)}</option>") +
-        options_for_select(@headers.map{|header| force_utf8(header)}),
-        {:disabled => true} %>
-    </label>
-    <br/>
+    <div id="importer-update-panel" class="importer-update-panel" style="display: none;">
+      <div class="importer-rule-row">
+        <label for="journal_field"><%= l(:label_journal_field) %></label>
+        <%= select_tag "journal_field",
+          raw("<option value=\"\">#{l(:option_ignore)}</option>") +
+          options_for_select(@headers.map { |header| force_utf8(header) }),
+          id: 'journal_field', disabled: true %>
+      </div>
+      <div class="importer-checkbox-group" style="margin: 4px 0 0 0; padding-top: 4px; border-top: none;">
+        <label>
+          <%= check_box_tag "update_other_project", true, false, id: 'update_other_project', disabled: true %>
+          <%= l(:label_update_other_project) %>
+        </label>
+        <label>
+          <%= check_box_tag "ignore_non_exist", true, false, id: 'ignore_non_exist', disabled: true %>
+          <%= l(:label_ignore_non_exist) %>
+        </label>
+      </div>
+    </div>
 
-    &nbsp;&nbsp;&nbsp;&nbsp;
-    <label>
-      <%= check_box_tag "update_other_project", true, false, {:disabled => true} %>
-      <%= l(:label_update_other_project) %>
-    </label>
-    <br/>
+    <div class="importer-checkbox-group">
+      <label>
+        <%= check_box_tag "send_emails", true, false %>
+        <%= l(:label_importer_send_emails) %>
+      </label>
+      <label>
+        <%= check_box_tag "add_categories", true, true %>
+        <%= l(:label_importer_add_categories) %>
+      </label>
+      <label>
+        <%= check_box_tag "add_versions", true, true %>
+        <%= l(:label_importer_add_versions) %>
+      </label>
+      <label>
+        <%= check_box_tag "use_anonymous", true, true %>
+        <%= l(:label_importer_use_anonymous) %>
+      </label>
+      <label id="use-issue-id-wrapper">
+        <%= check_box_tag "use_issue_id", true, false, id: 'use_issue_id' %>
+        <%= l(:label_importer_use_issue_id) %>
+      </label>
+    </div>
 
-    &nbsp;&nbsp;&nbsp;&nbsp;
-    <label>
-      <%= check_box_tag "ignore_non_exist", true, false, {:disabled => true} %>
-      <%= l(:label_ignore_non_exist) %>
-    </label>
-    <br/>
-
-    <label>
-      <%= l(:label_batch_size) %>
+    <div class="importer-rule-row" style="margin-bottom: 0;">
+      <label for="batch_size"><%= l(:label_batch_size) %></label>
       <%= select_tag "batch_size",
         options_for_select(
           [
@@ -121,17 +126,50 @@
             [l(:label_batch_size_all), 0]
           ],
           50
-        ) %>
+        ),
+        id: 'batch_size' %>
       <% if @total_rows.to_i > 0 %>
-        <em>(<%= l(:label_total_rows_detected, count: @total_rows) %>)</em>
+        <span class="importer-inline-note">(<%= l(:label_total_rows_detected, count: @total_rows) %>)</span>
       <% end %>
-    </label>
-    <br/>
+    </div>
   </fieldset>
 
   <%= submit_tag l(:button_submit) %>
   <br/>
 <% end %>
+
+<script type="text/javascript">
+  $(function() {
+    function syncImportMode() {
+      var isUpdate = $('#import_mode_update').is(':checked');
+
+      $('#mode_label_create').toggleClass('is-active', !isUpdate);
+      $('#mode_label_update').toggleClass('is-active', isUpdate);
+
+      $('#update_issue').prop('disabled', !isUpdate);
+      $('#importer-mode-hint-create').toggle(!isUpdate);
+      $('#importer-mode-hint-update').toggle(isUpdate);
+
+      $('#unique-field-required').toggle(isUpdate);
+      $('#unique-field-note-create').toggle(!isUpdate);
+      $('#unique-field-note-update').toggle(isUpdate);
+
+      $('#importer-update-panel').toggle(isUpdate);
+      $('#journal_field').prop('disabled', !isUpdate);
+      $('#update_other_project').prop('disabled', !isUpdate);
+      $('#ignore_non_exist').prop('disabled', !isUpdate);
+
+      $('#use-issue-id-wrapper').toggle(!isUpdate);
+      $('#use_issue_id').prop('disabled', isUpdate);
+      if (isUpdate) {
+        $('#use_issue_id').prop('checked', false);
+      }
+    }
+
+    $('input[name="import_mode"]').on('change', syncImportMode);
+    syncImportMode();
+  });
+</script>
 
 <hr/>
 

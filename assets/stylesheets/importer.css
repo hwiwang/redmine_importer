@@ -1,11 +1,144 @@
-label.tabular{
-text-align: right;
-width: 270px;
-display: inline-block;
+label.tabular {
+  text-align: right;
+  width: 270px;
+  display: inline-block;
 }
 
-label.tabular2{
-text-align: right;
-width: 100px;
-display: inline-block;
+label.tabular2 {
+  text-align: right;
+  width: 100px;
+  display: inline-block;
+}
+
+.importer-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px 18px;
+  margin-top: 6px;
+}
+
+.importer-field-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.importer-field-item label {
+  flex: 0 0 110px;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: normal;
+  margin: 0;
+}
+
+.importer-field-item select,
+.importer-field-item .select2-container {
+  flex: 1 1 auto;
+  min-width: 130px;
+  max-width: 180px;
+}
+
+.importer-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e4e4e4;
+}
+
+.importer-mode-label {
+  font-weight: bold;
+  margin-right: 4px;
+}
+
+.importer-mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  padding: 4px 10px;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+  background: #fff;
+  margin: 0;
+}
+
+.importer-mode-option.is-active {
+  border-color: #169;
+  background: #eef6fa;
+  font-weight: bold;
+}
+
+.importer-mode-hint {
+  margin: 0 0 12px 0;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-left: 3px solid #169;
+  color: #333;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.importer-mode-hint.is-update {
+  background: #fffbeb;
+  border-left-color: #d97706;
+}
+
+.importer-rule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.importer-rule-row > label {
+  min-width: 180px;
+  font-weight: normal;
+  margin: 0;
+}
+
+.importer-rule-row .select2-container {
+  min-width: 180px;
+}
+
+.importer-inline-note {
+  color: #666;
+  font-size: 12px;
+}
+
+.importer-required {
+  color: #c00;
+  font-weight: bold;
+  margin-left: 2px;
+}
+
+.importer-update-panel {
+  margin: 8px 0 10px 0;
+  padding: 10px 12px;
+  background: #fafafa;
+  border: 1px solid #e4e4e4;
+  border-radius: 4px;
+}
+
+.importer-checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 10px 0;
+  padding-top: 8px;
+  border-top: 1px dashed #e4e4e4;
+}
+
+.importer-checkbox-group label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  cursor: pointer;
 }
