@@ -4,21 +4,108 @@
 
 <h2><%= l(:label_import_result) %></h2>
 
-<p><%= l(:label_result_notice,
-  :handle_count => @handle_count,
-  :success_count => @handle_count) %>
-</p>
+<% if flash[:error].blank? %>
+  <div class="importer-result-summary">
+    <p>
+      <strong>
+        <%= l(:label_result_summary,
+              handle_count: @handle_count.to_i,
+              created_count: @create_count.to_i,
+              updated_count: @update_count.to_i) %>
+      </strong>
+      <% if @skip_count.to_i > 0 || @failed_count.to_i > 0 %>
+        <span class="importer-inline-note">
+          <%= l(:label_result_summary_extra,
+                skip_count: @skip_count.to_i,
+                failed_count: @failed_count.to_i) %>
+        </span>
+      <% end %>
+    </p>
+  </div>
+<% end %>
 
-<p><%= l(:label_result_projects) %>
-  <br/>
-  <% @affect_projects_issues.each do |project, count|%>
-    <label class="tabular2"><%= project %>:</label>
-    <label class="tabular2"><%= l(:label_result_issues, count) %></label>
-    <br/>
+<% if @affect_projects_issues.present? %>
+  <h3><%= l(:label_result_projects).sub(/[:：]\s*\z/, '') %></h3>
+  <% reset_cycle %>
+  <table class="list importer-result-table importer-project-summary">
+    <thead>
+      <tr>
+        <th><%= l(:label_result_project_header) %></th>
+        <th><%= l(:label_result_created) %></th>
+        <th><%= l(:label_result_updated) %></th>
+        <th><%= l(:label_result_total) %></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @affect_projects_issues.each do |project_name, stats| %>
+        <% if stats.is_a?(Hash) %>
+          <% proj_id = stats['project_id'] %>
+          <% created = stats['created'].to_i %>
+          <% updated = stats['updated'].to_i %>
+          <% total = stats['total'].to_i %>
+        <% else %>
+          <% proj_id = nil %>
+          <% created = 0 %>
+          <% updated = 0 %>
+          <% total = stats.to_i %>
+        <% end %>
+        <tr class="<%= cycle('odd', 'even') %>">
+          <td class="name">
+            <%= proj_id.present? ? link_to(project_name, project_path(proj_id), target: '_blank', rel: 'noopener') : project_name %>
+          </td>
+          <td><%= created %></td>
+          <td><%= updated %></td>
+          <td><strong><%= total %></strong></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+<% elsif flash[:error].blank? %>
+  <p class="nodata"><%= l(:label_result_no_projects) %></p>
+<% end %>
+
+<% if @processed_issues.present? %>
+  <h3><%= l(:label_result_issues_list, count: @processed_issues.size) %></h3>
+  <% reset_cycle %>
+  <div class="autoscroll">
+    <table class="list issues importer-result-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th><%= l(:label_result_action) %></th>
+          <th><%= l(:field_project) %></th>
+          <th><%= l(:field_tracker) %></th>
+          <th><%= l(:field_status) %></th>
+          <th><%= l(:field_subject) %></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @processed_issues.each do |item| %>
+          <% is_updated = item['action'] == 'updated' %>
+          <tr class="<%= cycle('odd', 'even') %>">
+            <td class="id"><%= link_to "##{item['id']}", issue_path(item['id']), target: '_blank', rel: 'noopener' %></td>
+            <td>
+              <span class="importer-badge <%= is_updated ? 'importer-badge-updated' : 'importer-badge-created' %>">
+                <%= is_updated ? l(:label_result_action_updated) : l(:label_result_action_created) %>
+              </span>
+            </td>
+            <td class="project">
+              <%= item['project_id'].present? ? link_to(item['project_name'], project_path(item['project_id']), target: '_blank', rel: 'noopener') : item['project_name'] %>
+            </td>
+            <td class="tracker"><%= item['tracker_name'] %></td>
+            <td class="status"><%= item['status_name'] %></td>
+            <td class="subject"><%= link_to item['subject'], issue_path(item['id']), target: '_blank', rel: 'noopener' %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+  <% if @processed_issues_truncated %>
+    <p class="importer-inline-note"><%= l(:label_result_issues_truncated, limit: ImporterController::MAX_RESULT_ISSUE_LIST) %></p>
   <% end %>
-</p>
+<% end %>
 
-<% if not @messages.empty? %>
+<% if @messages.present? %>
   <hr/>
   <h3><%= l(:label_result_messages) %></h3>
   <ul>
@@ -28,31 +115,32 @@
   </ul>
 <% end %>
 
-<hr/>
-<% if @failed_count > 0 %>
+<% if @failed_count.to_i > 0 && @failed_issues.present? %>
+  <hr/>
   <h3><%= l(:label_result_failed, @failed_count) %></h3>
-  <table class="list">
-    <thead>
-      <tr>
-        <th>#</th>
-        <% @headers.each do |column| %>
-          <th><%= force_utf8(column) %></th>
-        <% end %>
-      </tr>
-    </thead>
-    <tbody>
-      <% @failed_issues.each do |id, issue| -%>
-        <tr class="<%= cycle("odd", "even") %>">
-          <td><%= id %></td>
-          <% issue.each do |column| %>
-            <%- data = column[1] -%>
-            <%- data = force_utf8(data) if data.is_a?(String) -%>
-            <%= content_tag 'td', data %>
+  <% reset_cycle %>
+  <div class="autoscroll">
+    <table class="list">
+      <thead>
+        <tr>
+          <th>#</th>
+          <% @headers.each do |column| %>
+            <th><%= force_utf8(column) %></th>
           <% end %>
         </tr>
-      <% end %>
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        <% @failed_issues.each do |id, issue| -%>
+          <tr class="<%= cycle("odd", "even") %>">
+            <td><%= id %></td>
+            <% issue.each do |column| %>
+              <%- data = column[1] -%>
+              <%- data = force_utf8(data) if data.is_a?(String) -%>
+              <%= content_tag 'td', data %>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
 <% end %>
-
-

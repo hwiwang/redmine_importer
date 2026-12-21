@@ -10,6 +10,7 @@ class ImporterController < ApplicationController
   NoIssueForUniqueValue = Class.new(RuntimeError)
 
   DEFAULT_BATCH_SIZE = 50
+  MAX_RESULT_ISSUE_LIST = 500
 
   before_action :find_project
   before_action :authorize
@@ -205,10 +206,13 @@ class ImporterController < ApplicationController
     @use_anonymous = opts[:use_anonymous]
 
     @handle_count = state['handle_count'].to_i
+    @create_count = state['create_count'].to_i
     @update_count = state['update_count'].to_i
     @skip_count = state['skip_count'].to_i
     @failed_count = state['failed_count'].to_i
     @affect_projects_issues = state['affect_projects_issues'] || {}
+    @processed_issues = state['processed_issues'] || []
+    @processed_issues_truncated = state['processed_issues_truncated'] == true
     @messages = state['messages'] || []
     @issue_by_unique_attr = (state['issue_id_by_unique_attr'] || {}).dup
     @failed_issues = {}
@@ -222,10 +226,13 @@ class ImporterController < ApplicationController
 
     state['offset'] = [new_offset, total_rows].min
     state['handle_count'] = @handle_count
+    state['create_count'] = @create_count
     state['update_count'] = @update_count
     state['skip_count'] = @skip_count
     state['failed_count'] = @failed_count
     state['affect_projects_issues'] = @affect_projects_issues
+    state['processed_issues'] = @processed_issues
+    state['processed_issues_truncated'] = @processed_issues_truncated
     state['messages'] = @messages
 
     saved_failed = state['failed_issues'] || []
@@ -356,7 +363,6 @@ class ImporterController < ApplicationController
 
         project ||= Project.find_by(id: issue.project_id)
 
-        update_project_issues_stat(project)
         assign_issue_attrs(issue, category, fixed_version_id, assigned_to, status, row, priority, tracker)
         handle_parent_issues(issue, row, ignore_non_exist, unique_attr)
         handle_custom_fields(add_versions, issue, project, row, author, iip)
@@ -376,6 +382,8 @@ class ImporterController < ApplicationController
 
       issue.singleton_class.include RedmineImporter::Concerns::ValidateStatus
 
+      was_new_record = issue.new_record?
+
       begin
         issue_saved = issue.save
       rescue ActiveRecord::RecordNotUnique
@@ -385,6 +393,12 @@ class ImporterController < ApplicationController
 
       if issue_saved
         @issue_by_unique_attr[row[unique_field]] = issue if unique_field
+        target_project = if project && project.id == issue.project_id
+                           project
+                         else
+                           Project.find_by(id: issue.project_id) || @project
+                         end
+        record_project_issue_result(target_project, issue, was_new_record ? 'created' : 'updated')
 
         if send_emails
           if update_issue
@@ -429,8 +443,6 @@ class ImporterController < ApplicationController
         end
 
         journal
-
-        @handle_count += 1
 
       else
         @failed_count += 1
@@ -490,7 +502,6 @@ class ImporterController < ApplicationController
         journal = issue.init_journal(author || User.current,
                                      note || '')
         journal.notify = false # disable journal's notification to use custom one down below
-        @update_count += 1
       rescue NoIssueForUniqueValue
         if ignore_non_exist
           @skip_count += 1
@@ -511,11 +522,35 @@ class ImporterController < ApplicationController
     [issue, journal]
   end
 
-  def update_project_issues_stat(project)
-    if @affect_projects_issues.key?(project.name)
-      @affect_projects_issues[project.name] += 1
+  def record_project_issue_result(project, issue, action)
+    @handle_count += 1
+    if action == 'updated'
+      @update_count += 1
     else
-      @affect_projects_issues[project.name] = 1
+      @create_count += 1
+    end
+
+    stat = (@affect_projects_issues[project.name] ||= {
+      'project_id' => project.id,
+      'created' => 0,
+      'updated' => 0,
+      'total' => 0
+    })
+    stat[action] = stat[action].to_i + 1
+    stat['total'] = stat['total'].to_i + 1
+
+    if @processed_issues.size < MAX_RESULT_ISSUE_LIST
+      @processed_issues << {
+        'id' => issue.id,
+        'subject' => issue.subject.to_s,
+        'project_id' => project.id,
+        'project_name' => project.name,
+        'tracker_name' => issue.tracker&.name.to_s,
+        'status_name' => issue.status&.name.to_s,
+        'action' => action
+      }
+    else
+      @processed_issues_truncated = true
     end
   end
 
@@ -604,12 +639,15 @@ class ImporterController < ApplicationController
 
   def init_globals
     @handle_count = 0
+    @create_count = 0
     @update_count = 0
     @skip_count = 0
     @failed_count = 0
     @failed_issues = {}
     @messages = []
     @affect_projects_issues = {}
+    @processed_issues = []
+    @processed_issues_truncated = false
     # This is a cache of previously inserted issues indexed by the value
     # the user provided in the unique column
     @issue_by_unique_attr = {}
@@ -1088,10 +1126,13 @@ class ImporterController < ApplicationController
       'total_rows' => total_rows,
       'batch_size' => batch_size,
       'handle_count' => 0,
+      'create_count' => 0,
       'update_count' => 0,
       'skip_count' => 0,
       'failed_count' => 0,
       'affect_projects_issues' => {},
+      'processed_issues' => [],
+      'processed_issues_truncated' => false,
       'messages' => [],
       'failed_issues' => [],
       'headers' => [],
@@ -1138,10 +1179,13 @@ class ImporterController < ApplicationController
     end
 
     @handle_count = state['handle_count'].to_i
+    @create_count = state['create_count'].to_i
     @update_count = state['update_count'].to_i
     @skip_count = state['skip_count'].to_i
     @failed_count = state['failed_count'].to_i
     @affect_projects_issues = state['affect_projects_issues'] || {}
+    @processed_issues = state['processed_issues'] || []
+    @processed_issues_truncated = state['processed_issues_truncated'] == true
     @messages = state['messages'] || []
     @failed_issues = (state['failed_issues'] || []).sort_by { |item| item[0].to_i }
     @headers = state['headers'] || []

@@ -62,3 +62,16 @@ en:
   label_unique_field_create_note: "(Optional, required for parent issues or relations)"
   label_unique_field_update_note: "(Required, must match a mapped ID or unique column above)"
 
+  label_result_summary: "Successfully processed %{handle_count} issue(s) (Created: %{created_count}, Updated: %{updated_count})."
+  label_result_summary_extra: " (Skipped: %{skip_count}, Failed: %{failed_count})"
+  label_result_project_header: "Project"
+  label_result_created: "Created"
+  label_result_updated: "Updated"
+  label_result_total: "Total"
+  label_result_action: "Action"
+  label_result_action_created: "Created"
+  label_result_action_updated: "Updated"
+  label_result_issues_list: "Processed Issues (%{count})"
+  label_result_issues_truncated: "Note: Only the first %{limit} issues are listed here; all remaining issues were processed normally."
+  label_result_no_projects: "No issues were created or updated."
+
