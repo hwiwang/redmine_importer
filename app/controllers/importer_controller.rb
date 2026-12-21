@@ -1,11 +1,15 @@
 # frozen_string_literal: true
 
 require 'csv'
+require 'fileutils'
+require 'json'
 require 'tempfile'
 
 class ImporterController < ApplicationController
   MultipleIssuesForUniqueValue = Class.new(RuntimeError)
   NoIssueForUniqueValue = Class.new(RuntimeError)
+
+  DEFAULT_BATCH_SIZE = 50
 
   before_action :find_project
   before_action :authorize
@@ -70,6 +74,8 @@ class ImporterController < ApplicationController
     set_csv_headers(iip)
     return if flash[:error].present?
 
+    @total_rows = count_csv_rows(iip)
+
     # fields
     @attrs = []
     ISSUE_ATTRS.each do |attr|
@@ -90,8 +96,6 @@ class ImporterController < ApplicationController
     flash.delete(:error)
 
     init_globals
-    # Used to optimize some work that has to happen inside the loop
-    unique_attr_checked = false
 
     # Retrieve saved import data
     iip = ImportInProgress.find_by(user_id: User.current.id)
@@ -109,62 +113,170 @@ class ImporterController < ApplicationController
         'This import cannot be completed'
       return
     end
-    # which options were turned on?
-    update_issue = params[:update_issue]
-    update_other_project = params[:update_other_project]
-    send_emails = params[:send_emails]
-    add_categories = params[:add_categories]
-    add_versions = params[:add_versions]
-    use_issue_id = params[:use_issue_id].present? ? true : false
-    ignore_non_exist = params[:ignore_non_exist]
 
-    # which fields should we use? what maps to what?
-    unique_field = params[:unique_field].blank? ? nil : params[:unique_field]
+    if params[:batch_result].present?
+      render_batch_result(iip)
+      return
+    end
 
     fields_map = {}
     (params[:fields_map]&.to_unsafe_h || {}).each { |k, v| fields_map[k.unpack('U*').pack('U*')] = v }
-    unique_attr = fields_map[unique_field]
 
-    default_tracker = params[:default_tracker]
-    journal_field = params[:journal_field]
-
-    # attrs_map is fields_map's invert
+    opts = build_import_options(params, fields_map)
     @attrs_map = fields_map.invert
+    @use_anonymous = opts[:use_anonymous]
 
     # validation!
-    # if the unique_attr is blank but any of the following opts is turned on,
-    if unique_attr.blank?
-      if update_issue
-        flash[:error] = l(:text_rmi_specify_unique_field_for_update)
-      elsif @attrs_map['standard_field-parent_issue'].present?
-        flash[:error] = l(:text_rmi_specify_unique_field_for_column,
-                          column: l(:field_parent_issue))
-      elsif IssueRelation::TYPES.each_key.any? { |t| @attrs_map["issue_relation-#{t}"].present? }
-        IssueRelation::TYPES.each_key do |t|
-          if @attrs_map["issue_relation-#{t}"].present?
-            flash[:error] = l(:text_rmi_specify_unique_field_for_column,
-                              column: l("label_#{t}".to_sym))
-          end
-        end
-      end
-    end
-
-    # validate that the id attribute has been selected
-    if use_issue_id
-      if @attrs_map['standard_field-id'].blank?
-        flash[:error] = 'You must specify a column mapping for id' \
-          ' when importing using provided issue ids.'
-      end
-    end
-
-    # if error is full, NOP
+    validate_import_options(opts)
     return if flash[:error].present?
+
+    total_rows = count_csv_rows(iip)
+    batch_size = parse_batch_size(params[:batch_size])
+
+    if batch_size.positive? && total_rows > batch_size && !request.xhr?
+      init_batch_state(iip, opts, fields_map, total_rows, batch_size)
+      @import_timestamp = params[:import_timestamp]
+      @total_rows = total_rows
+      @batch_size = batch_size
+      @batch_url = url_for(controller: 'importer', action: 'batch', project_id: @project)
+      @result_url = url_for(
+        controller: 'importer',
+        action: 'result',
+        project_id: @project,
+        import_timestamp: @import_timestamp,
+        batch_result: '1'
+      )
+      render :progress
+      return
+    end
+
+    run_import_slice(iip, opts, offset: 0, limit: nil)
+
+    unless @failed_issues.empty?
+      @failed_issues = @failed_issues.sort
+      @headers = @failed_issues[0][1].headers
+    end
+
+    finalize_import_cleanup(iip, opts[:use_issue_id])
+  end
+
+  def batch
+    init_globals
+
+    iip = ImportInProgress.find_by(user_id: User.current.id)
+    if iip.nil?
+      render json: { error: 'No import is currently in progress' }, status: :unprocessable_entity
+      return
+    end
+    if iip.respond_to?(:project_id) && iip.project_id.present? && iip.project_id != @project.id
+      render json: { error: 'This import belongs to a different project and cannot be completed here.' },
+             status: :unprocessable_entity
+      return
+    end
+    if iip.created.strftime('%Y-%m-%d %H:%M:%S') != params[:import_timestamp]
+      render json: { error: 'Import session mismatch or another import was started.' },
+             status: :unprocessable_entity
+      return
+    end
+
+    state = load_batch_state(iip.id)
+    unless state
+      render json: { error: 'Batch import state not found. Please restart the import.' },
+             status: :unprocessable_entity
+      return
+    end
+
+    result_url = url_for(
+      controller: 'importer',
+      action: 'result',
+      project_id: @project,
+      import_timestamp: params[:import_timestamp],
+      batch_result: '1'
+    )
+
+    if state['finished']
+      render json: batch_progress_payload(state, result_url)
+      return
+    end
+
+    fields_map = state['fields_map'] || {}
+    @attrs_map = fields_map.invert
+    opts = deserialize_import_options(state['options'] || {}, fields_map)
+    @use_anonymous = opts[:use_anonymous]
+
+    @handle_count = state['handle_count'].to_i
+    @update_count = state['update_count'].to_i
+    @skip_count = state['skip_count'].to_i
+    @failed_count = state['failed_count'].to_i
+    @affect_projects_issues = state['affect_projects_issues'] || {}
+    @messages = state['messages'] || []
+    @issue_by_unique_attr = (state['issue_id_by_unique_attr'] || {}).dup
+    @failed_issues = {}
+
+    offset = state['offset'].to_i
+    batch_size = [state['batch_size'].to_i, 1].max
+    total_rows = state['total_rows'].to_i
+
+    processed = run_import_slice(iip, opts, offset: offset, limit: batch_size)
+    new_offset = offset + processed
+
+    state['offset'] = [new_offset, total_rows].min
+    state['handle_count'] = @handle_count
+    state['update_count'] = @update_count
+    state['skip_count'] = @skip_count
+    state['failed_count'] = @failed_count
+    state['affect_projects_issues'] = @affect_projects_issues
+    state['messages'] = @messages
+
+    saved_failed = state['failed_issues'] || []
+    @failed_issues.sort.each do |idx, row|
+      state['headers'] = row.headers if state['headers'].blank? && row.respond_to?(:headers)
+      saved_failed << [idx, row.to_a]
+    end
+    state['failed_issues'] = saved_failed
+
+    state['issue_id_by_unique_attr'] = @issue_by_unique_attr.each_with_object({}) do |(k, v), h|
+      h[k] = v.is_a?(Issue) ? v.id : v
+    end
+
+    if new_offset >= total_rows || processed.zero?
+      state['finished'] = true
+      if opts[:use_issue_id] && ActiveRecord::Base.connection.respond_to?(:reset_pk_sequence!)
+        ActiveRecord::Base.connection.reset_pk_sequence!(Issue.table_name)
+      end
+    end
+
+    save_batch_state(iip.id, state)
+    render json: batch_progress_payload(state, result_url)
+  rescue StandardError => e
+    render json: { error: e.message }, status: :internal_server_error
+  end
+
+  def run_import_slice(iip, opts, offset: 0, limit: nil)
+    unique_attr_checked = false
+    unique_field = opts[:unique_field]
+    unique_attr = opts[:unique_attr]
+    update_issue = opts[:update_issue]
+    update_other_project = opts[:update_other_project]
+    send_emails = opts[:send_emails]
+    add_categories = opts[:add_categories]
+    add_versions = opts[:add_versions]
+    use_issue_id = opts[:use_issue_id]
+    ignore_non_exist = opts[:ignore_non_exist]
+    default_tracker = opts[:default_tracker]
+    journal_field = opts[:journal_field]
 
     csv_opt = { headers: true,
                 encoding: 'UTF-8',
                 quote_char: iip.quote_char,
                 col_sep: iip.col_sep }
-    CSV.new(utf8_csv_data(iip), **csv_opt).each do |row|
+
+    processed_rows = 0
+    CSV.new(utf8_csv_data(iip), **csv_opt).each_with_index do |row, idx|
+      next if idx < offset
+      break if limit && processed_rows >= limit
+
+      processed_rows += 1
       project = Project.find_by(name: fetch('standard_field-project', row))
       project ||= @project
 
@@ -237,6 +349,7 @@ class ImporterController < ApplicationController
 
       begin
         unique_attr = translate_unique_attr(issue, unique_field, unique_attr, unique_attr_checked)
+        unique_attr_checked = true
 
         issue, journal = handle_issue_update(issue, row, author, status, update_other_project, journal_field,
                                              unique_attr, unique_field, ignore_non_exist, update_issue)
@@ -328,27 +441,9 @@ class ImporterController < ApplicationController
           @messages << "Error: #{error.attribute} #{error.message}"
         end
       end
-    end # do
-
-    unless @failed_issues.empty?
-      @failed_issues = @failed_issues.sort
-      @headers = @failed_issues[0][1].headers
     end
 
-    # Clean up after ourselves
-    RedmineImporter::PackageExtractor.cleanup_for(iip.id)
-    iip.delete
-
-    # Garbage prevention: clean up iips older than 3 days
-    ImportInProgress.where('created < ?', Time.new - 3 * 24 * 60 * 60).find_each do |expired|
-      RedmineImporter::PackageExtractor.cleanup_for(expired.id)
-    end
-    ImportInProgress.where('created < ?', Time.new - 3 * 24 * 60 * 60).delete_all
-    RedmineImporter::PackageExtractor.cleanup_expired
-
-    if use_issue_id && ActiveRecord::Base.connection.respond_to?(:reset_pk_sequence!)
-      ActiveRecord::Base.connection.reset_pk_sequence!(Issue.table_name)
-    end
+    processed_rows
   end
 
   def translate_unique_attr(issue, unique_field, unique_attr, unique_attr_checked)
@@ -749,7 +844,12 @@ class ImporterController < ApplicationController
   # Raises NoIssueForUniqueValue if not found or MultipleIssuesForUniqueValue
   def issue_for_unique_attr(unique_attr, attr_value, row_data)
     if @issue_by_unique_attr.key?(attr_value)
-      return @issue_by_unique_attr[attr_value]
+      cached = @issue_by_unique_attr[attr_value]
+      if cached.is_a?(Integer)
+        cached = Issue.find_by(id: cached)
+        @issue_by_unique_attr[attr_value] = cached if cached
+      end
+      return cached if cached
     end
 
     if unique_attr == 'standard_field-id'
@@ -800,7 +900,7 @@ class ImporterController < ApplicationController
         @user_by_login[login] = user
       end
     rescue ActiveRecord::RecordNotFound
-      if params[:use_anonymous]
+      if @use_anonymous || params[:use_anonymous]
         @user_by_login[login] = User.anonymous
       else
         @unfound_class = 'User'
@@ -901,6 +1001,167 @@ class ImporterController < ApplicationController
       value_yes
     elsif normalized == I18n.t('general_text_no') || %w[no false 0 否].include?(downcased)
       value_no
+    end
+  end
+
+  def build_import_options(source_params, fields_map)
+    unique_field = source_params[:unique_field].blank? ? nil : source_params[:unique_field]
+    {
+      update_issue: source_params[:update_issue].present?,
+      update_other_project: source_params[:update_other_project].present?,
+      send_emails: source_params[:send_emails].present?,
+      add_categories: source_params[:add_categories].present?,
+      add_versions: source_params[:add_versions].present?,
+      use_issue_id: source_params[:use_issue_id].present?,
+      ignore_non_exist: source_params[:ignore_non_exist].present?,
+      use_anonymous: source_params[:use_anonymous].present?,
+      unique_field: unique_field,
+      unique_attr: fields_map[unique_field],
+      default_tracker: source_params[:default_tracker],
+      journal_field: source_params[:journal_field]
+    }
+  end
+
+  def deserialize_import_options(raw_opts, fields_map)
+    unique_field = raw_opts['unique_field'].blank? ? nil : raw_opts['unique_field']
+    {
+      update_issue: raw_opts['update_issue'] == true,
+      update_other_project: raw_opts['update_other_project'] == true,
+      send_emails: raw_opts['send_emails'] == true,
+      add_categories: raw_opts['add_categories'] == true,
+      add_versions: raw_opts['add_versions'] == true,
+      use_issue_id: raw_opts['use_issue_id'] == true,
+      ignore_non_exist: raw_opts['ignore_non_exist'] == true,
+      use_anonymous: raw_opts['use_anonymous'] == true,
+      unique_field: unique_field,
+      unique_attr: fields_map[unique_field],
+      default_tracker: raw_opts['default_tracker'],
+      journal_field: raw_opts['journal_field']
+    }
+  end
+
+  def validate_import_options(opts)
+    if opts[:unique_attr].blank?
+      if opts[:update_issue]
+        flash[:error] = l(:text_rmi_specify_unique_field_for_update)
+      elsif @attrs_map['standard_field-parent_issue'].present?
+        flash[:error] = l(:text_rmi_specify_unique_field_for_column,
+                          column: l(:field_parent_issue))
+      elsif IssueRelation::TYPES.each_key.any? { |t| @attrs_map["issue_relation-#{t}"].present? }
+        IssueRelation::TYPES.each_key do |t|
+          if @attrs_map["issue_relation-#{t}"].present?
+            flash[:error] = l(:text_rmi_specify_unique_field_for_column,
+                              column: l("label_#{t}".to_sym))
+          end
+        end
+      end
+    end
+
+    if opts[:use_issue_id] && @attrs_map['standard_field-id'].blank?
+      flash[:error] = 'You must specify a column mapping for id' \
+        ' when importing using provided issue ids.'
+    end
+  end
+
+  def parse_batch_size(raw_value)
+    return DEFAULT_BATCH_SIZE if raw_value.nil? || raw_value.to_s.strip.empty?
+
+    val = raw_value.to_i
+    val.negative? ? 0 : val
+  end
+
+  def count_csv_rows(iip)
+    csv_opt = { headers: true,
+                encoding: 'UTF-8',
+                quote_char: iip.quote_char,
+                col_sep: iip.col_sep }
+    count = 0
+    CSV.new(utf8_csv_data(iip), **csv_opt).each { count += 1 }
+    count
+  rescue StandardError
+    0
+  end
+
+  def init_batch_state(iip, opts, fields_map, total_rows, batch_size)
+    state = {
+      'offset' => 0,
+      'total_rows' => total_rows,
+      'batch_size' => batch_size,
+      'handle_count' => 0,
+      'update_count' => 0,
+      'skip_count' => 0,
+      'failed_count' => 0,
+      'affect_projects_issues' => {},
+      'messages' => [],
+      'failed_issues' => [],
+      'headers' => [],
+      'issue_id_by_unique_attr' => {},
+      'fields_map' => fields_map,
+      'options' => opts.transform_keys(&:to_s),
+      'finished' => false
+    }
+    save_batch_state(iip.id, state)
+  end
+
+  def save_batch_state(iip_id, state)
+    path = RedmineImporter::PackageExtractor.state_file_for(iip_id)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, JSON.generate(state), encoding: Encoding::UTF_8)
+  end
+
+  def load_batch_state(iip_id)
+    path = RedmineImporter::PackageExtractor.state_file_for(iip_id)
+    return nil unless File.exist?(path)
+
+    JSON.parse(File.read(path, encoding: Encoding::UTF_8))
+  rescue StandardError
+    nil
+  end
+
+  def batch_progress_payload(state, result_url)
+    {
+      done: state['finished'] == true,
+      offset: state['offset'].to_i,
+      total_rows: state['total_rows'].to_i,
+      handle_count: state['handle_count'].to_i,
+      failed_count: state['failed_count'].to_i,
+      skip_count: state['skip_count'].to_i,
+      result_url: result_url
+    }
+  end
+
+  def render_batch_result(iip)
+    state = load_batch_state(iip.id)
+    unless state
+      flash[:error] = 'Batch import state not found.'
+      return
+    end
+
+    @handle_count = state['handle_count'].to_i
+    @update_count = state['update_count'].to_i
+    @skip_count = state['skip_count'].to_i
+    @failed_count = state['failed_count'].to_i
+    @affect_projects_issues = state['affect_projects_issues'] || {}
+    @messages = state['messages'] || []
+    @failed_issues = (state['failed_issues'] || []).sort_by { |item| item[0].to_i }
+    @headers = state['headers'] || []
+
+    use_issue_id = state.dig('options', 'use_issue_id') == true
+    finalize_import_cleanup(iip, use_issue_id)
+  end
+
+  def finalize_import_cleanup(iip, use_issue_id)
+    RedmineImporter::PackageExtractor.cleanup_for(iip.id)
+    iip.delete
+
+    ImportInProgress.where('created < ?', Time.new - 3 * 24 * 60 * 60).find_each do |expired|
+      RedmineImporter::PackageExtractor.cleanup_for(expired.id)
+    end
+    ImportInProgress.where('created < ?', Time.new - 3 * 24 * 60 * 60).delete_all
+    RedmineImporter::PackageExtractor.cleanup_expired
+
+    if use_issue_id && ActiveRecord::Base.connection.respond_to?(:reset_pk_sequence!)
+      ActiveRecord::Base.connection.reset_pk_sequence!(Issue.table_name)
     end
   end
 

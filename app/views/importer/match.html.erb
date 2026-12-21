@@ -108,6 +108,25 @@
       <%= l(:label_ignore_non_exist) %>
     </label>
     <br/>
+
+    <label>
+      <%= l(:label_batch_size) %>
+      <%= select_tag "batch_size",
+        options_for_select(
+          [
+            ['20', 20],
+            ["50 (#{l(:label_batch_size_default)})", 50],
+            ['100', 100],
+            ['200', 200],
+            [l(:label_batch_size_all), 0]
+          ],
+          50
+        ) %>
+      <% if @total_rows.to_i > 0 %>
+        <em>(<%= l(:label_total_rows_detected, count: @total_rows) %>)</em>
+      <% end %>
+    </label>
+    <br/>
   </fieldset>
 
   <%= submit_tag l(:button_submit) %>

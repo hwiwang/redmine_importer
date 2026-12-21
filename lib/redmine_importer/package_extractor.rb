@@ -27,6 +27,10 @@ module RedmineImporter
         File.join(base_tmp_dir, "iip_#{iip_id.to_i}")
       end
 
+      def state_file_for(iip_id)
+        File.join(media_dir_for(iip_id), '.batch_state.json')
+      end
+
       def cleanup_for(iip_id)
         dir = media_dir_for(iip_id)
         FileUtils.rm_rf(dir) if Dir.exist?(dir)
@@ -50,7 +54,7 @@ module RedmineImporter
         return [] unless Dir.exist?(dir)
 
         Dir.glob(File.join(dir, '**', '*'))
-           .select { |p| File.file?(p) }
+           .select { |p| File.file?(p) && !File.basename(p).start_with?('.') }
            .map { |p| p.delete_prefix("#{dir}/") }
            .sort
       end
@@ -64,7 +68,7 @@ module RedmineImporter
         normalized = requested_name.to_s.strip.tr('\\', '/').sub(%r{\A\./}, '').sub(%r{\A/+}, '')
         return nil if normalized.empty? || normalized.split('/').include?('..')
 
-        all_files = Dir.glob(File.join(dir, '**', '*')).select { |p| File.file?(p) }
+        all_files = Dir.glob(File.join(dir, '**', '*')).select { |p| File.file?(p) && !File.basename(p).start_with?('.') }
         return nil if all_files.empty?
 
         # 1. Exact relative path match

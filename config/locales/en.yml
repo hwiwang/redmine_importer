@@ -43,3 +43,12 @@ en:
   text_rmi_specify_unique_field_for_column: "Unique field must be specified because the column %{column} needs to refer to other tasks"
   flash_csv_file_is_blank: "CSV file is blank."
 
+  label_batch_size: "Batch size (rows per request):"
+  label_batch_size_default: "Recommended"
+  label_batch_size_all: "No batching (single request)"
+  label_total_rows_detected: "%{count} rows detected"
+  label_import_in_progress: "Importing in batches, please keep this page open..."
+  label_import_progress_status: "Processed %{processed} / %{total} rows"
+  label_import_progress_counters: "Succeeded: %{success} | Failed: %{failed} | Skipped: %{skipped}"
+  label_import_batch_error: "Batch import interrupted:"
+

@@ -1,0 +1,101 @@
+<% content_for :header_tags do %>
+  <%= stylesheet_link_tag 'importer', :plugin => 'redmine_importer' %>
+<% end %>
+
+<h2><%= l(:label_import_in_progress) %></h2>
+
+<div class="box">
+  <p id="importer-status-text">
+    <%= l(:label_import_progress_status, processed: 0, total: @total_rows) %>
+  </p>
+
+  <div style="width: 100%; background: #e9ecef; border-radius: 4px; overflow: hidden; height: 22px; margin: 12px 0;">
+    <div id="importer-progress-bar"
+         style="width: 0%; height: 100%; background: #169; color: #fff; text-align: center; line-height: 22px; font-size: 12px; transition: width 0.25s ease;">
+      0%
+    </div>
+  </div>
+
+  <p id="importer-counters" style="color: #555;">
+    <%= l(:label_import_progress_counters, success: 0, failed: 0, skipped: 0) %>
+  </p>
+
+  <div id="importer-error-box" class="flash error" style="display: none; margin-top: 12px;"></div>
+</div>
+
+<script type="text/javascript">
+  (function() {
+    var batchUrl = <%= raw @batch_url.to_json %>;
+    var resultUrl = <%= raw @result_url.to_json %>;
+    var importTimestamp = <%= raw @import_timestamp.to_json %>;
+    var totalRows = <%= @total_rows.to_i %>;
+    var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    var csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : '';
+
+    var barEl = document.getElementById('importer-progress-bar');
+    var statusEl = document.getElementById('importer-status-text');
+    var countersEl = document.getElementById('importer-counters');
+    var errorEl = document.getElementById('importer-error-box');
+
+    var statusTemplate = <%= raw l(:label_import_progress_status, processed: '__PROCESSED__', total: '__TOTAL__').to_json %>;
+    var countersTemplate = <%= raw l(:label_import_progress_counters, success: '__SUCCESS__', failed: '__FAILED__', skipped: '__SKIPPED__').to_json %>;
+    var errorPrefix = <%= raw l(:label_import_batch_error).to_json %>;
+
+    function updateUi(data) {
+      var processed = data.offset || 0;
+      var total = data.total_rows || totalRows || 1;
+      var pct = Math.min(100, Math.round((processed * 100) / total));
+
+      barEl.style.width = pct + '%';
+      barEl.textContent = pct + '%';
+      statusEl.textContent = statusTemplate
+        .replace('__PROCESSED__', processed)
+        .replace('__TOTAL__', total);
+      countersEl.textContent = countersTemplate
+        .replace('__SUCCESS__', data.handle_count || 0)
+        .replace('__FAILED__', data.failed_count || 0)
+        .replace('__SKIPPED__', data.skip_count || 0);
+    }
+
+    function showError(msg) {
+      errorEl.textContent = errorPrefix + ' ' + msg;
+      errorEl.style.display = 'block';
+    }
+
+    function runNextBatch() {
+      var formData = new FormData();
+      formData.append('import_timestamp', importTimestamp);
+
+      fetch(batchUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-CSRF-Token': csrfToken,
+          'Accept': 'application/json'
+        },
+        body: formData
+      })
+      .then(function(resp) {
+        return resp.json().then(function(json) {
+          if (!resp.ok) {
+            throw new Error(json.error || ('HTTP ' + resp.status));
+          }
+          return json;
+        });
+      })
+      .then(function(data) {
+        updateUi(data);
+        if (data.done) {
+          window.location.href = data.result_url || resultUrl;
+        } else {
+          setTimeout(runNextBatch, 50);
+        }
+      })
+      .catch(function(err) {
+        showError(err && err.message ? err.message : String(err));
+      });
+    }
+
+    runNextBatch();
+  })();
+</script>

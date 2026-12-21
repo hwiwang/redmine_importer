@@ -43,3 +43,12 @@ zh:
   text_rmi_specify_unique_field_for_update: "更新现有问题时，必须指定唯一字段！"
   text_rmi_specify_unique_field_for_column: "【%{column}】列需要引用其他任务，必须指定唯一字段！"
   flash_csv_file_is_blank: "CSV 文件为空。"
+
+  label_batch_size: "每批导入条数:"
+  label_batch_size_default: "推荐"
+  label_batch_size_all: "不分批（单次同步）"
+  label_total_rows_detected: "共检测到 %{count} 条数据"
+  label_import_in_progress: "正在分批导入，请勿关闭页面..."
+  label_import_progress_status: "已处理 %{processed} / %{total} 条"
+  label_import_progress_counters: "成功: %{success} ｜ 失败: %{failed} ｜ 跳过: %{skipped}"
+  label_import_batch_error: "分批导入中断："
