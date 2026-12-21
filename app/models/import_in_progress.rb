@@ -8,6 +8,7 @@ end
 
 class ImportInProgress < ActiveRecord::Base
   belongs_to :user
+  belongs_to :project, optional: true
 
   before_save :encode_csv_data
 

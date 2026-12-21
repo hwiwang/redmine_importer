@@ -32,6 +32,7 @@ class ImporterController < ApplicationController
 
     # Create iip first so we have a unique id for its temporary media directory
     iip = ImportInProgress.new(user_id: User.current.id)
+    iip.project_id = @project.id if iip.respond_to?(:project_id=)
     iip.quote_char = params[:wrapper]
     iip.col_sep = params[:splitter]
     iip.encoding = params[:encoding]
@@ -96,6 +97,10 @@ class ImporterController < ApplicationController
     iip = ImportInProgress.find_by(user_id: User.current.id)
     if iip.nil?
       flash[:error] = 'No import is currently in progress'
+      return
+    end
+    if iip.respond_to?(:project_id) && iip.project_id.present? && iip.project_id != @project.id
+      flash[:error] = 'This import belongs to a different project and cannot be completed here.'
       return
     end
     if iip.created.strftime('%Y-%m-%d %H:%M:%S') != params[:import_timestamp]
@@ -525,16 +530,28 @@ class ImporterController < ApplicationController
     return unless assignable?(:watchers)
 
     watcher_failed_count = 0
-    if watchers
-      addable_watcher_users = issue.addable_watcher_users
-      watchers.split(',').each do |watcher|
+    if watchers.present?
+      project_users = if issue.respond_to?(:addable_watcher_users)
+                        issue.addable_watcher_users
+                      else
+                        issue.project.users.to_a
+                      end
+
+      watchers.to_s.split(/[,;\r\n]+/).map(&:strip).reject(&:empty?).each do |watcher|
         begin
           watcher_user = user_for_login!(watcher)
+          next if watcher_user.nil? || watcher_user == User.anonymous
           next if issue.watcher_users.include?(watcher_user)
 
-          if addable_watcher_users.include?(watcher_user)
-            issue.add_watcher(watcher_user)
-          end
+          can_watch = if issue.respond_to?(:addable_watcher_users)
+                        project_users.include?(watcher_user)
+                      else
+                        watcher_user.active? &&
+                          project_users.include?(watcher_user) &&
+                          (!issue.respond_to?(:visible?) || issue.visible?(watcher_user))
+                      end
+
+          issue.add_watcher(watcher_user) if can_watch
         rescue ActiveRecord::RecordNotFound
           if watcher_failed_count == 0
             @failed_count += 1
