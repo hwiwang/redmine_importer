@@ -734,12 +734,23 @@ class ImporterController < ApplicationController
 
   def handle_custom_fields(add_versions, issue, project, row, author = User.current, iip = nil)
     custom_failed_count = 0
-    issue.custom_field_values = issue.available_custom_fields.each_with_object({}) do |cf, h|
-      next h unless @attrs_map.key?("custom_field-#{cf.name}") # this cf is absent or ignored.
+    cf_values = {}
+    issue.available_custom_fields.each do |cf|
+      next unless @attrs_map.key?("custom_field-#{cf.name}") # this cf is absent or ignored.
 
       value = row[@attrs_map["custom_field-#{cf.name}"]]
       if cf.multiple
-        h[cf.id] = process_multivalue_custom_field(project, add_versions, issue, cf, value)
+        begin
+          cf_values[cf.id] = process_multivalue_custom_field(project, add_versions, issue, cf, value)
+        rescue StandardError => e
+          if custom_failed_count == 0
+            custom_failed_count += 1
+            @failed_count += 1
+            @failed_issues[@failed_count] = row
+          end
+          @messages << "Warning: When trying to set custom field #{cf.name}" \
+                         " on issue #{@failed_count} below, value #{value} was invalid (#{e.message})"
+        end
       else
         begin
           if value.present?
@@ -773,7 +784,7 @@ class ImporterController < ApplicationController
             value = nil
           end
 
-          h[cf.id] = value
+          cf_values[cf.id] = value
         rescue StandardError => e
           if custom_failed_count == 0
             custom_failed_count += 1
@@ -785,6 +796,7 @@ class ImporterController < ApplicationController
         end
       end
     end
+    issue.custom_field_values = cf_values if cf_values.any?
     raise RowFailed if custom_failed_count > 0
   end
 
