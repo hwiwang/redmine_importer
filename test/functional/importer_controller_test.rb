@@ -445,25 +445,25 @@ class ImporterControllerTest < ActionController::TestCase
   end
 
   def create_multivalue_field!(name, format, project, possible_vals = [])
-    field = IssueCustomField.new name: name, multiple: true, is_for_all: false
+    field = IssueCustomField.new name: name, multiple: true, is_for_all: true
     field.field_format = format
     field.possible_values = possible_vals if possible_vals
     field.save!
-    field.projects << project unless field.projects.include?(project)
-    if project.trackers.first && !field.trackers.include?(project.trackers.first)
-      field.trackers << project.trackers.first
+    Tracker.all.each do |tracker|
+      field.trackers << tracker unless field.trackers.include?(tracker)
     end
+    field.projects << project unless field.is_for_all? || field.projects.include?(project)
     RequestStore.clear! if defined?(RequestStore)
     field
   end
 
   def create_enumeration_field!(name, project, enumerations)
-    field = IssueCustomField.new name: name, multiple: true, field_format: 'enumeration', is_for_all: false
+    field = IssueCustomField.new name: name, multiple: true, field_format: 'enumeration', is_for_all: true
     field.save!
-    field.projects << project unless field.projects.include?(project)
-    if project.trackers.first && !field.trackers.include?(project.trackers.first)
-      field.trackers << project.trackers.first
+    Tracker.all.each do |tracker|
+      field.trackers << tracker unless field.trackers.include?(tracker)
     end
+    field.projects << project unless field.is_for_all? || field.projects.include?(project)
     enumerations.each.with_index(1) do |name, position|
       CustomFieldEnumeration.create!(name: name, custom_field_id: field.id, active: true, position: position)
     end
