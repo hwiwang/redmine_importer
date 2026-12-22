@@ -169,6 +169,7 @@ class ImporterControllerTest < ActionController::TestCase
     @tracker.custom_fields << assigned_by_field
     @issue = Issue.find(@issue.id)
     @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
+    @issue.save!
     @iip.update!(csv_data: "#,Subject,assigned_by\n#{@issue.id},barfooz,JeanDoe\n")
     @issue.update!(assigned_to: @user)
     post :result, params: build_params(update_issue: 'true').tap { |params|
@@ -178,7 +179,7 @@ class ImporterControllerTest < ActionController::TestCase
     assert response.body.include?('Warning')
     @issue.reload
     assert_equal 'foobar', @issue.subject
-    assert_equal @user.id.to_s, @issue.custom_value_for(assigned_by_field).value
+    assert_equal @user.id.to_s, @issue.custom_value_for(assigned_by_field)&.value
   end
 
   test 'should not error when assigned_to is missing but use_anonymous is true' do
@@ -199,6 +200,7 @@ class ImporterControllerTest < ActionController::TestCase
     @tracker.custom_fields << assigned_by_field
     @issue = Issue.find(@issue.id)
     @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
+    @issue.save!
     @iip.update!(csv_data: "#,Subject,assigned_by\n#{@issue.id},barfooz,JeanDoe\n")
     @issue.update!(assigned_to: @user)
     post :result, params: build_params(update_issue: 'true', use_anonymous: 'true').tap { |params|
@@ -208,7 +210,7 @@ class ImporterControllerTest < ActionController::TestCase
     assert !response.body.include?('Warning')
     @issue.reload
     assert_equal 'barfooz', @issue.subject
-    assert_equal '', @issue.custom_value_for(assigned_by_field).value
+    assert_equal '', @issue.custom_value_for(assigned_by_field)&.value.to_s
   end
 
   test 'should not error when user type CF value is not listed in possible values' do
@@ -217,6 +219,7 @@ class ImporterControllerTest < ActionController::TestCase
     @tracker.custom_fields << assigned_by_field
     @issue = Issue.find(@issue.id)
     @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
+    @issue.save!
     @iip.update!(csv_data: "#,Subject,assigned_by\n#{@issue.id},barfooz,john\n")
     @issue.update!(assigned_to: @user)
     post :result, params: build_params(update_issue: 'true', use_anonymous: 'true').tap { |params|
@@ -226,7 +229,7 @@ class ImporterControllerTest < ActionController::TestCase
     assert !response.body.include?('Warning')
     @issue.reload
     assert_equal 'barfooz', @issue.subject
-    assert_equal '', @issue.custom_value_for(assigned_by_field).value
+    assert_equal '', @issue.custom_value_for(assigned_by_field)&.value.to_s
   end
 
   test 'should reset pk sequence' do
@@ -440,6 +443,7 @@ class ImporterControllerTest < ActionController::TestCase
     issue.tracker.custom_fields << multival_field
     issue.tracker.custom_fields << keyval_field
     issue.tracker.save!
+    issue.reload
   end
 
   def create_multivalue_field!(name, format, project, possible_vals = [])
