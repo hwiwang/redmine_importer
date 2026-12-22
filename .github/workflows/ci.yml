@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Redmine ${{ matrix.redmine }} (Ruby ${{ matrix.ruby }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - redmine: "5.1-stable"
+            ruby: "3.2"
+          - redmine: "6.0-stable"
+            ruby: "3.3"
+          - redmine: "7.0-stable"
+            ruby: "3.4"
+            allow_failure: true
+
+    continue-on-error: ${{ matrix.allow_failure == true }}
+
+    env:
+      REDMINE_VERSION: ${{ matrix.redmine }}
+      RAILS_ENV: test
+
+    steps:
+      - name: Checkout plugin
+        uses: actions/checkout@v4
+        with:
+          path: plugin
+
+      - name: Set up Ruby ${{ matrix.ruby }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libsqlite3-dev \
+            libxml2-dev \
+            libxslt1-dev \
+            libyaml-dev \
+            zlib1g-dev \
+            build-essential
+
+      - name: Clone Redmine (${{ matrix.redmine }})
+        run: |
+          git clone --depth 1 --branch "${REDMINE_VERSION}" https://github.com/redmine/redmine.git redmine || \
+          git clone --depth 1 --branch master https://github.com/redmine/redmine.git redmine
+
+      - name: Link plugin into Redmine
+        run: |
+          mkdir -p redmine/plugins
+          ln -s "$PWD/plugin" redmine/plugins/redmine_importer
+
+      - name: Configure SQLite3 database
+        run: |
+          cat <<'EOF' > redmine/config/database.yml
+          test:
+            adapter: sqlite3
+            database: db/test.sqlite3
+            encoding: utf8
+          EOF
+
+      - name: Install Redmine & plugin dependencies
+        working-directory: redmine
+        run: |
+          bundle config set --local without 'development rmagick'
+          bundle install --jobs 4 --retry 3
+
+      - name: Prepare database and run plugin migrations
+        working-directory: redmine
+        run: |
+          bundle exec rake db:migrate
+          bundle exec rake redmine:plugins:migrate NAME=redmine_importer
+
+      - name: Check Zeitwerk autoloading
+        working-directory: redmine
+        run: bundle exec rake zeitwerk:check
+
+      - name: Run plugin tests
+        working-directory: redmine
+        run: bundle exec rake redmine:plugins:test NAME=redmine_importer
