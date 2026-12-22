@@ -167,7 +167,6 @@ class ImporterControllerTest < ActionController::TestCase
 
   test 'should error when user type CF value is missing' do
     assigned_by_field = create_multivalue_field!('assigned_by', 'user', @issue.project)
-    @tracker.custom_fields << assigned_by_field
     @issue = Issue.find(@issue.id)
     @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
     @issue.save!
@@ -198,7 +197,7 @@ class ImporterControllerTest < ActionController::TestCase
 
   test 'should not error when user type CF value is missing but use_anonymous is true' do
     assigned_by_field = create_multivalue_field!('assigned_by', 'user', @issue.project)
-    @tracker.custom_fields << assigned_by_field
+    @tracker.custom_fields << assigned_by_field unless @tracker.custom_fields.include?(assigned_by_field)
     @issue = Issue.find(@issue.id)
     @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
     @issue.save!
@@ -217,7 +216,7 @@ class ImporterControllerTest < ActionController::TestCase
   test 'should not error when user type CF value is not listed in possible values' do
     User.create!(login: 'john', firstname: 'John', lastname: 'Doe', mail: 'john.doe@example.com')
     assigned_by_field = create_multivalue_field!('assigned_by', 'user', @issue.project)
-    @tracker.custom_fields << assigned_by_field
+    @tracker.custom_fields << assigned_by_field unless @tracker.custom_fields.include?(assigned_by_field)
     @issue = Issue.find(@issue.id)
     @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
     @issue.save!
