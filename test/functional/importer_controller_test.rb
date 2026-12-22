@@ -29,7 +29,8 @@ class ImporterControllerTest < ActionController::TestCase
     post :result, params: build_params(update_issue: 'true')
     assert_response :success
     @issue.reload
-    assert issue_has_all_these_multival_versions?(@issue, %w[Admin 2013-09-25])
+    assert issue_has_all_these_multival_versions?(@issue, %w[Admin 2013-09-25]),
+           "versions=#{versions_for(@issue).inspect}, cfs=#{@issue.available_custom_fields.map(&:name).inspect}, body=#{response.body[0..600]}"
   end
 
   test 'should handle multiple values' do
@@ -37,7 +38,8 @@ class ImporterControllerTest < ActionController::TestCase
     post :result, params: build_params(update_issue: 'true')
     assert_response :success
     @issue.reload
-    assert issue_has_all_these_multifield_vals?(@issue, %w[tag1 tag2])
+    assert issue_has_all_these_multifield_vals?(@issue, %w[tag1 tag2]),
+           "tags=#{multifield_vals_for(@issue).inspect}, cfs=#{@issue.available_custom_fields.map(&:name).inspect}, body=#{response.body[0..600]}"
   end
 
   test 'should handle single-value fields' do
@@ -105,7 +107,8 @@ class ImporterControllerTest < ActionController::TestCase
     @iip = create_iip!('KeyValueList', @user, @project)
     post :result, params: build_params
     assert_response :success
-    assert keyval_vals_for(Issue.find_by!(subject: 'パンケーキ')) == ['Tokyo']
+    assert keyval_vals_for(Issue.find_by!(subject: 'パンケーキ')) == ['Tokyo'],
+           "area=#{keyval_vals_for(Issue.find_by!(subject: 'パンケーキ')).inspect}, body=#{response.body[0..600]}"
     assert keyval_vals_for(Issue.find_by!(subject: 'たこ焼き')) == ['Osaka']
     assert Issue.find_by(subject: 'サーターアンダギー').nil?
   end
@@ -116,7 +119,8 @@ class ImporterControllerTest < ActionController::TestCase
     @iip = create_iip!('KeyValueListMultiple', @user, @project)
     post :result, params: build_params
     assert_response :success
-    assert keyval_vals_for(Issue.find_by!(subject: 'パンケーキ')) == ['Tokyo']
+    assert keyval_vals_for(Issue.find_by!(subject: 'パンケーキ')) == ['Tokyo'],
+           "area=#{keyval_vals_for(Issue.find_by!(subject: 'パンケーキ')).inspect}, body=#{response.body[0..600]}"
     assert keyval_vals_for(Issue.find_by!(subject: 'たこ焼き')) == ['Osaka']
     issue = Issue.find_by!(subject: 'タピオカ')
     assert %w[Tokyo Osaka].all? { |area| area.in?(keyval_vals_for(Issue.find_by!(subject: 'タピオカ'))) }
@@ -176,7 +180,8 @@ class ImporterControllerTest < ActionController::TestCase
                             params[:fields_map]['assigned_by'] = 'custom_field-assigned_by'
                           }
     assert_response :success
-    assert response.body.include?('Warning')
+    assert response.body.include?('Warning'),
+           "cfs=#{@issue.available_custom_fields.map(&:name).inspect}, body=#{response.body}"
     @issue.reload
     assert_equal 'foobar', @issue.subject
     assert_equal @user.id.to_s, @issue.custom_value_for(assigned_by_field)&.value
