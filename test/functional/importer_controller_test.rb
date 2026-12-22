@@ -439,9 +439,6 @@ class ImporterControllerTest < ActionController::TestCase
     keyval_field = create_enumeration_field!('Area',
                                              issue.project,
                                              %w[Tokyo Osaka])
-    issue.tracker.custom_fields << versions_field
-    issue.tracker.custom_fields << multival_field
-    issue.tracker.custom_fields << keyval_field
     issue.tracker.save!
     issue.reload
   end
