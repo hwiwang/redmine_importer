@@ -450,6 +450,7 @@ class ImporterControllerTest < ActionController::TestCase
     field = IssueCustomField.new name: name, multiple: true
     field.field_format = format
     field.projects << project
+    field.is_for_all = true
     field.possible_values = possible_vals if possible_vals
     field.save!
     field
@@ -458,6 +459,7 @@ class ImporterControllerTest < ActionController::TestCase
   def create_enumeration_field!(name, project, enumerations)
     field = IssueCustomField.new name: name, multiple: true, field_format: 'enumeration'
     field.projects << project
+    field.is_for_all = true
     field.save!
     enumerations.each.with_index(1) do |name, position|
       CustomFieldEnumeration.create!(name: name, custom_field_id: field.id, active: true, position: position)
