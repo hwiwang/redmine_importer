@@ -173,7 +173,7 @@ class ImporterControllerTest < ActionController::TestCase
     @iip.update!(csv_data: "#,Subject,assigned_by\n#{@issue.id},barfooz,JeanDoe\n")
     @issue.update!(assigned_to: @user)
     post :result, params: build_params(update_issue: 'true').tap { |params|
-                            params[:fields_map]['assigned_by'] = 'standard_field-assigned_by'
+                            params[:fields_map]['assigned_by'] = 'custom_field-assigned_by'
                           }
     assert_response :success
     assert response.body.include?('Warning')

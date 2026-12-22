@@ -995,9 +995,9 @@ class ImporterController < ApplicationController
     csv_val.split(',').map(&:strip).map do |val|
       if custom_field.field_format == 'version'
         version = version_id_for_name!(project, val, add_versions)
-        version
+        version.to_s
       elsif custom_field.field_format == 'enumeration'
-        enumeration_id_for_name!(custom_field, val)
+        enumeration_id_for_name!(custom_field, val).to_s
       elsif custom_field.field_format == 'user'
         user = user_id_for_login!(val)
         if user.in?(custom_field.format.possible_values_records(custom_field, issue).map(&:id))
