@@ -12,6 +12,7 @@ class ImporterControllerTest < ActionController::TestCase
     @tracker.default_status = IssueStatus.find_or_create_by!(name: 'New')
     @tracker.save!
     @project.trackers << @tracker
+    @project.enable_module!(:importer)
     @project.save!
     @role = Role.create! name: 'ADMIN', permissions: %i[import view_issues]
     @user = create_user!(@role, @project)
@@ -166,8 +167,8 @@ class ImporterControllerTest < ActionController::TestCase
   test 'should error when user type CF value is missing' do
     assigned_by_field = create_multivalue_field!('assigned_by', 'user', @issue.project)
     @tracker.custom_fields << assigned_by_field
-    @issue.reload
-    @issue.custom_field_values.detect { |cfv| cfv.custom_field == assigned_by_field }.value = @user
+    @issue = Issue.find(@issue.id)
+    @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
     @iip.update!(csv_data: "#,Subject,assigned_by\n#{@issue.id},barfooz,JeanDoe\n")
     @issue.update!(assigned_to: @user)
     post :result, params: build_params(update_issue: 'true').tap { |params|
@@ -177,7 +178,7 @@ class ImporterControllerTest < ActionController::TestCase
     assert response.body.include?('Warning')
     @issue.reload
     assert_equal 'foobar', @issue.subject
-    assert_equal @user.name, @issue.custom_value_for(assigned_by_field).value
+    assert_equal @user.id.to_s, @issue.custom_value_for(assigned_by_field).value
   end
 
   test 'should not error when assigned_to is missing but use_anonymous is true' do
@@ -196,8 +197,8 @@ class ImporterControllerTest < ActionController::TestCase
   test 'should not error when user type CF value is missing but use_anonymous is true' do
     assigned_by_field = create_multivalue_field!('assigned_by', 'user', @issue.project)
     @tracker.custom_fields << assigned_by_field
-    @issue.reload
-    @issue.custom_field_values.detect { |cfv| cfv.custom_field == assigned_by_field }.value = @user
+    @issue = Issue.find(@issue.id)
+    @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
     @iip.update!(csv_data: "#,Subject,assigned_by\n#{@issue.id},barfooz,JeanDoe\n")
     @issue.update!(assigned_to: @user)
     post :result, params: build_params(update_issue: 'true', use_anonymous: 'true').tap { |params|
@@ -214,8 +215,8 @@ class ImporterControllerTest < ActionController::TestCase
     User.create!(login: 'john', firstname: 'John', lastname: 'Doe', mail: 'john.doe@example.com')
     assigned_by_field = create_multivalue_field!('assigned_by', 'user', @issue.project)
     @tracker.custom_fields << assigned_by_field
-    @issue.reload
-    @issue.custom_field_values.detect { |cfv| cfv.custom_field == assigned_by_field }.value = @user
+    @issue = Issue.find(@issue.id)
+    @issue.custom_field_values = { assigned_by_field.id => [@user.id.to_s] }
     @iip.update!(csv_data: "#,Subject,assigned_by\n#{@issue.id},barfooz,john\n")
     @issue.update!(assigned_to: @user)
     post :result, params: build_params(update_issue: 'true', use_anonymous: 'true').tap { |params|
