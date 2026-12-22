@@ -735,13 +735,10 @@ class ImporterController < ApplicationController
   def handle_custom_fields(add_versions, issue, project, row, author = User.current, iip = nil)
     custom_failed_count = 0
     cf_values = {}
+    issue.project = Project.find_by(id: issue.project_id) if issue.project_id.present?
+    issue.tracker = Tracker.find_by(id: issue.tracker_id) if issue.tracker_id.present?
     issue.reset_custom_values! if issue.respond_to?(:reset_custom_values!)
     available_cfs = issue.available_custom_fields
-    if available_cfs.blank? && issue.project_id.present?
-      issue.project = Project.find_by(id: issue.project_id) if issue.project.nil?
-      issue.tracker = Tracker.find_by(id: issue.tracker_id) if issue.tracker.nil? && issue.tracker_id.present?
-      available_cfs = issue.available_custom_fields
-    end
     available_cfs.each do |cf|
       next unless @attrs_map.key?("custom_field-#{cf.name}") # this cf is absent or ignored.
 

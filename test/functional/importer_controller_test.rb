@@ -19,6 +19,7 @@ class ImporterControllerTest < ActionController::TestCase
     @iip = create_iip_for_multivalues!(@user, @project)
     @issue = create_issue!(@project, @user, { id: 70_385 })
     create_custom_fields!(@issue)
+    @issue = Issue.find(@issue.id)
     create_versions!(@project)
     User.stubs(:current).returns(@user)
   end
