@@ -30,8 +30,7 @@ class ImporterControllerTest < ActionController::TestCase
     post :result, params: build_params(update_issue: 'true')
     assert_response :success
     @issue.reload
-    assert issue_has_all_these_multival_versions?(@issue, %w[Admin 2013-09-25]),
-           "versions=#{versions_for(@issue).inspect}, cfs=#{@issue.available_custom_fields.map(&:name).inspect}, tracker=#{@issue.tracker_id}, project=#{@issue.project_id}, body=#{response.body[0..1200]}"
+    assert issue_has_all_these_multival_versions?(@issue, %w[Admin 2013-09-25])
   end
 
   test 'should handle multiple values' do
@@ -39,8 +38,7 @@ class ImporterControllerTest < ActionController::TestCase
     post :result, params: build_params(update_issue: 'true')
     assert_response :success
     @issue.reload
-    assert issue_has_all_these_multifield_vals?(@issue, %w[tag1 tag2]),
-           "tags=#{multifield_vals_for(@issue).inspect}, cfs=#{@issue.available_custom_fields.map(&:name).inspect}, tracker=#{@issue.tracker_id}, project=#{@issue.project_id}, body=#{response.body[0..1200]}"
+    assert issue_has_all_these_multifield_vals?(@issue, %w[tag1 tag2])
   end
 
   test 'should handle single-value fields' do
@@ -108,9 +106,7 @@ class ImporterControllerTest < ActionController::TestCase
     @iip = create_iip!('KeyValueList', @user, @project)
     post :result, params: build_params
     assert_response :success
-    i_tok = Issue.find_by!(subject: 'パンケーキ')
-    assert keyval_vals_for(i_tok) == ['Tokyo'],
-           "area=#{keyval_vals_for(i_tok).inspect}, cfs=#{i_tok.available_custom_fields.map(&:name).inspect}, cfv=#{i_tok.custom_values.map { |v| [v.custom_field_id, v.value] }.inspect}, body=#{response.body[0..1200]}"
+    assert keyval_vals_for(Issue.find_by!(subject: 'パンケーキ')) == ['Tokyo']
     assert keyval_vals_for(Issue.find_by!(subject: 'たこ焼き')) == ['Osaka']
     assert Issue.find_by(subject: 'サーターアンダギー').nil?
   end
@@ -121,9 +117,7 @@ class ImporterControllerTest < ActionController::TestCase
     @iip = create_iip!('KeyValueListMultiple', @user, @project)
     post :result, params: build_params
     assert_response :success
-    i_tok = Issue.find_by!(subject: 'パンケーキ')
-    assert keyval_vals_for(i_tok) == ['Tokyo'],
-           "area=#{keyval_vals_for(i_tok).inspect}, cfs=#{i_tok.available_custom_fields.map(&:name).inspect}, cfv=#{i_tok.custom_values.map { |v| [v.custom_field_id, v.value] }.inspect}, body=#{response.body[0..1200]}"
+    assert keyval_vals_for(Issue.find_by!(subject: 'パンケーキ')) == ['Tokyo']
     assert keyval_vals_for(Issue.find_by!(subject: 'たこ焼き')) == ['Osaka']
     issue = Issue.find_by!(subject: 'タピオカ')
     assert %w[Tokyo Osaka].all? { |area| area.in?(keyval_vals_for(Issue.find_by!(subject: 'タピオカ'))) }
@@ -451,23 +445,25 @@ class ImporterControllerTest < ActionController::TestCase
   end
 
   def create_multivalue_field!(name, format, project, possible_vals = [])
-    field = IssueCustomField.new name: name, multiple: true
+    field = IssueCustomField.new name: name, multiple: true, is_for_all: false
     field.field_format = format
-    field.projects << project
-    field.trackers << project.trackers.first if project.trackers.first
-    field.is_for_all = true
     field.possible_values = possible_vals if possible_vals
     field.save!
+    field.projects << project unless field.projects.include?(project)
+    if project.trackers.first && !field.trackers.include?(project.trackers.first)
+      field.trackers << project.trackers.first
+    end
     RequestStore.clear! if defined?(RequestStore)
     field
   end
 
   def create_enumeration_field!(name, project, enumerations)
-    field = IssueCustomField.new name: name, multiple: true, field_format: 'enumeration'
-    field.projects << project
-    field.trackers << project.trackers.first if project.trackers.first
-    field.is_for_all = true
+    field = IssueCustomField.new name: name, multiple: true, field_format: 'enumeration', is_for_all: false
     field.save!
+    field.projects << project unless field.projects.include?(project)
+    if project.trackers.first && !field.trackers.include?(project.trackers.first)
+      field.trackers << project.trackers.first
+    end
     enumerations.each.with_index(1) do |name, position|
       CustomFieldEnumeration.create!(name: name, custom_field_id: field.id, active: true, position: position)
     end
