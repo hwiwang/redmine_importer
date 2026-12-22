@@ -748,7 +748,7 @@ class ImporterController < ApplicationController
       value = row[@attrs_map["custom_field-#{cf.name}"]]
       if cf.multiple
         begin
-          cf_values[cf.id] = process_multivalue_custom_field(project, add_versions, issue, cf, value)
+          cf_values[cf.id.to_s] = process_multivalue_custom_field(project, add_versions, issue, cf, value)
         rescue StandardError => e
           if custom_failed_count == 0
             custom_failed_count += 1
@@ -791,7 +791,7 @@ class ImporterController < ApplicationController
             value = nil
           end
 
-          cf_values[cf.id] = value
+          cf_values[cf.id.to_s] = value
         rescue StandardError => e
           if custom_failed_count == 0
             custom_failed_count += 1
